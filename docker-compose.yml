@@ -153,6 +153,35 @@ services:
       - ./release-trust:/release-trust:ro
       - ./agent-releases:/releases:ro
 
+  nexus_orchestrator_selfhosted_production_process_worker:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_process_worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      SELF_HOSTED_MODE: "true"
+      SKIP_MIGRATIONS: "1"
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?set SECRET_ENCRYPTION_KEY in .env}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-rpanexus}:${POSTGRES_PASSWORD}@nexus_orchestrator_selfhosted_production_db:5432/${POSTGRES_DB:-rpanexus_db}
+      REDIS_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/0
+      LICENSE_KEY: ${LICENSE_KEY:-}
+      LICENSE_SERVER_URL: ${LICENSE_SERVER_URL:-https://api.nexusorchestrator.com.br}
+      LICENSE_PUBLIC_KEY_PATH: /license-trust/license-public.pem
+      AGENT_RELEASE_PATH: /releases
+      AGENT_RELEASE_PUBLIC_KEY_PATH: /release-trust/agent-public.key
+    command: python -m app.process_worker
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - ./license-trust:/license-trust:ro
+      - ./release-trust:/release-trust:ro
+      - ./agent-releases:/releases:ro
+
   nexus_orchestrator_selfhosted_production_platform:
     image: ${NEXUS_PLATFORM_IMAGE:-danilloabsilva/nexus-platform:latest}
     pull_policy: always
