@@ -53,10 +53,10 @@ das opções abaixo no `.env` antes de convidar alguém — sem isso, o convite 
   `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`
   e `SMTP_FROM_NAME`.
 
-Depois de editar o `.env`, reinicie a API e o scheduler:
+Depois de editar o `.env`, reinicie a API e os processos de background:
 
 ```bash
-docker compose up -d nexus_orchestrator_selfhosted_production_api nexus_orchestrator_selfhosted_production_schedule
+docker compose up -d nexus_orchestrator_selfhosted_production_api nexus_orchestrator_selfhosted_production_platform_scheduler nexus_orchestrator_selfhosted_production_orchestrator_scheduler nexus_orchestrator_selfhosted_production_workflow_scheduler nexus_orchestrator_selfhosted_production_workflow_worker nexus_orchestrator_selfhosted_production_process_scheduler nexus_orchestrator_selfhosted_production_process_worker
 ```
 
 ## Atualizando

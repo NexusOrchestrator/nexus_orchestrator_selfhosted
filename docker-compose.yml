@@ -85,14 +85,14 @@ services:
       - ./release-trust:/release-trust:ro
       - ./agent-releases:/releases:ro
 
-  nexus_orchestrator_selfhosted_production_schedule:
+  nexus_orchestrator_selfhosted_production_orchestrator_scheduler:
     image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
     pull_policy: always
-    container_name: nexus_orchestrator_selfhosted_production_schedule
+    container_name: nexus_orchestrator_selfhosted_production_orchestrator_scheduler
     restart: unless-stopped
     env_file:
       - .env
-    environment:
+    environment: &selfhosted_scheduler_environment
       ENVIRONMENT: ${ENVIRONMENT:-production}
       SELF_HOSTED_MODE: "true"
       SKIP_MIGRATIONS: "0"
@@ -108,7 +108,8 @@ services:
       AGENT_RELEASE_PUBLIC_KEY_PATH: /release-trust/agent-public.key
       STORAGE_PACKAGE_PATH: /storage/packages
       STORAGE_EXECUTION_ARTIFACT_PATH: /storage/execution-artifacts
-    command: python -m app.scheduler
+      NEXUS_LOG_COMPONENT: orchestrator-scheduler
+    command: python -m app.products.orchestrator.scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -119,10 +120,27 @@ services:
       - ./release-trust:/release-trust:ro
       - ./agent-releases:/releases:ro
 
-  nexus_orchestrator_selfhosted_production_worker:
+  nexus_orchestrator_selfhosted_production_platform_scheduler:
     image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
     pull_policy: always
-    container_name: nexus_orchestrator_selfhosted_production_worker
+    container_name: nexus_orchestrator_selfhosted_production_platform_scheduler
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: platform-scheduler
+    command: python -m app.services.platform_scheduler
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - ./license-trust:/license-trust:ro
+
+  nexus_orchestrator_selfhosted_production_workflow_worker:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_workflow_worker
     restart: unless-stopped
     env_file:
       - .env
@@ -142,7 +160,28 @@ services:
       AGENT_RELEASE_PUBLIC_KEY_PATH: /release-trust/agent-public.key
       STORAGE_PACKAGE_PATH: /storage/packages
       STORAGE_EXECUTION_ARTIFACT_PATH: /storage/execution-artifacts
-    command: python -m app.worker
+    command: python -m app.products.workflow.worker
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - nexus_orchestrator_selfhosted_production_package_storage:/storage/packages
+      - nexus_orchestrator_selfhosted_production_execution_artifacts:/storage/execution-artifacts
+      - ./license-trust:/license-trust:ro
+      - ./release-trust:/release-trust:ro
+      - ./agent-releases:/releases:ro
+
+  nexus_orchestrator_selfhosted_production_workflow_scheduler:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_workflow_scheduler
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: workflow-scheduler
+    command: python -m app.products.workflow.scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -173,7 +212,7 @@ services:
       LICENSE_PUBLIC_KEY_PATH: /license-trust/license-public.pem
       AGENT_RELEASE_PATH: /releases
       AGENT_RELEASE_PUBLIC_KEY_PATH: /release-trust/agent-public.key
-    command: python -m app.process_worker
+    command: python -m app.products.process.worker
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -181,6 +220,21 @@ services:
       - ./license-trust:/license-trust:ro
       - ./release-trust:/release-trust:ro
       - ./agent-releases:/releases:ro
+
+  nexus_orchestrator_selfhosted_production_process_scheduler:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_process_scheduler
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: process-scheduler
+    command: python -m app.products.process.scheduler
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
 
   nexus_orchestrator_selfhosted_production_platform:
     image: ${NEXUS_PLATFORM_IMAGE:-danilloabsilva/nexus-platform:latest}
