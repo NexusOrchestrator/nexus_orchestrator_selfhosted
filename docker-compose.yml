@@ -83,7 +83,7 @@ services:
       - nexus_orchestrator_selfhosted_production_execution_artifacts:/storage/execution-artifacts
       - ./license-trust:/license-trust:ro
       - ./release-trust:/release-trust:ro
-      - ./agent-releases:/releases:ro
+      - ./agent-releases:/releases:rw
 
   nexus_orchestrator_selfhosted_production_orchestrator_scheduler:
     image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
@@ -191,6 +191,23 @@ services:
       - ./license-trust:/license-trust:ro
       - ./release-trust:/release-trust:ro
       - ./agent-releases:/releases:ro
+
+  nexus_orchestrator_selfhosted_production_automate_scheduler:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_automate_scheduler
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: automate-scheduler
+    command: python -m app.products.automate.scheduler
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - ./license-trust:/license-trust:ro
 
   nexus_orchestrator_selfhosted_production_process_worker:
     image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
