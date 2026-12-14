@@ -209,6 +209,23 @@ services:
     volumes:
       - ./license-trust:/license-trust:ro
 
+  nexus_orchestrator_selfhosted_production_automate_worker:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_automate_worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: automate-worker
+    command: python -m app.products.automate.worker
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - ./license-trust:/license-trust:ro
+
   nexus_orchestrator_selfhosted_production_process_worker:
     image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
     pull_policy: always
