@@ -64,6 +64,7 @@ services:
       NEXUS_WEBHOOK_BASE_URL: ${NEXUS_PUBLIC_PLATFORM_URL:-http://localhost:3000}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-rpanexus}:${POSTGRES_PASSWORD}@nexus_orchestrator_selfhosted_production_db:5432/${POSTGRES_DB:-rpanexus_db}
       REDIS_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/0
+      CELERY_BROKER_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/1
       LICENSE_KEY: ${LICENSE_KEY:-}
       LICENSE_SERVER_URL: ${LICENSE_SERVER_URL:-https://api.nexusorchestrator.com.br}
       LICENSE_PUBLIC_KEY_PATH: /license-trust/license-public.pem
@@ -95,12 +96,14 @@ services:
     environment: &selfhosted_scheduler_environment
       ENVIRONMENT: ${ENVIRONMENT:-production}
       SELF_HOSTED_MODE: "true"
-      SKIP_MIGRATIONS: "0"
+      APP_ROLE: worker
+      SKIP_MIGRATIONS: "1"
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?set SECRET_ENCRYPTION_KEY in .env}
       NEXUS_WEBHOOK_BASE_URL: ${NEXUS_PUBLIC_PLATFORM_URL:-http://localhost:3000}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-rpanexus}:${POSTGRES_PASSWORD}@nexus_orchestrator_selfhosted_production_db:5432/${POSTGRES_DB:-rpanexus_db}
       REDIS_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/0
+      CELERY_BROKER_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/1
       LICENSE_KEY: ${LICENSE_KEY:-}
       LICENSE_SERVER_URL: ${LICENSE_SERVER_URL:-https://api.nexusorchestrator.com.br}
       LICENSE_PUBLIC_KEY_PATH: /license-trust/license-public.pem
@@ -109,7 +112,8 @@ services:
       STORAGE_PACKAGE_PATH: /storage/packages
       STORAGE_EXECUTION_ARTIFACT_PATH: /storage/execution-artifacts
       NEXUS_LOG_COMPONENT: orchestrator-scheduler
-    command: python -m app.products.orchestrator.scheduler
+      NEXUS_CELERY_HEARTBEAT_SCOPE: orchestrator
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=orchestrator-scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -130,7 +134,8 @@ services:
     environment:
       <<: *selfhosted_scheduler_environment
       NEXUS_LOG_COMPONENT: platform-scheduler
-    command: python -m app.services.platform_scheduler
+      NEXUS_CELERY_HEARTBEAT_SCOPE: platform
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=platform-scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -145,22 +150,10 @@ services:
     env_file:
       - .env
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      SELF_HOSTED_MODE: "true"
-      SKIP_MIGRATIONS: "1"
-      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
-      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?set SECRET_ENCRYPTION_KEY in .env}
-      NEXUS_WEBHOOK_BASE_URL: ${NEXUS_PUBLIC_PLATFORM_URL:-http://localhost:3000}
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-rpanexus}:${POSTGRES_PASSWORD}@nexus_orchestrator_selfhosted_production_db:5432/${POSTGRES_DB:-rpanexus_db}
-      REDIS_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/0
-      LICENSE_KEY: ${LICENSE_KEY:-}
-      LICENSE_SERVER_URL: ${LICENSE_SERVER_URL:-https://api.nexusorchestrator.com.br}
-      LICENSE_PUBLIC_KEY_PATH: /license-trust/license-public.pem
-      AGENT_RELEASE_PATH: /releases
-      AGENT_RELEASE_PUBLIC_KEY_PATH: /release-trust/agent-public.key
-      STORAGE_PACKAGE_PATH: /storage/packages
-      STORAGE_EXECUTION_ARTIFACT_PATH: /storage/execution-artifacts
-    command: python -m app.products.workflow.worker
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: workflow-worker
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=workflow-worker
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -181,7 +174,8 @@ services:
     environment:
       <<: *selfhosted_scheduler_environment
       NEXUS_LOG_COMPONENT: workflow-scheduler
-    command: python -m app.products.workflow.scheduler
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=workflow-scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -202,7 +196,8 @@ services:
     environment:
       <<: *selfhosted_scheduler_environment
       NEXUS_LOG_COMPONENT: automate-scheduler
-    command: python -m app.products.automate.scheduler
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=automate-scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -219,7 +214,45 @@ services:
     environment:
       <<: *selfhosted_scheduler_environment
       NEXUS_LOG_COMPONENT: automate-worker
-    command: python -m app.products.automate.worker
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=automate-worker
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - ./license-trust:/license-trust:ro
+
+  nexus_orchestrator_selfhosted_production_celery_beat:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_celery_beat
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: celery-beat
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app beat --loglevel=INFO --schedule=/storage/celerybeat/celerybeat-schedule
+    depends_on:
+      nexus_orchestrator_selfhosted_production_api:
+        condition: service_healthy
+    volumes:
+      - nexus_orchestrator_selfhosted_production_celerybeat:/storage/celerybeat
+      - ./license-trust:/license-trust:ro
+
+  nexus_orchestrator_selfhosted_production_workflow_gateway:
+    image: ${NEXUS_API_IMAGE:-danilloabsilva/nexus-api:latest}
+    pull_policy: always
+    container_name: nexus_orchestrator_selfhosted_production_workflow_gateway
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: workflow-gateway
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: python -m app.products.workflow.gateway
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -234,19 +267,10 @@ services:
     env_file:
       - .env
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      SELF_HOSTED_MODE: "true"
-      SKIP_MIGRATIONS: "1"
-      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
-      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?set SECRET_ENCRYPTION_KEY in .env}
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-rpanexus}:${POSTGRES_PASSWORD}@nexus_orchestrator_selfhosted_production_db:5432/${POSTGRES_DB:-rpanexus_db}
-      REDIS_URL: redis://nexus_orchestrator_selfhosted_production_redis:6379/0
-      LICENSE_KEY: ${LICENSE_KEY:-}
-      LICENSE_SERVER_URL: ${LICENSE_SERVER_URL:-https://api.nexusorchestrator.com.br}
-      LICENSE_PUBLIC_KEY_PATH: /license-trust/license-public.pem
-      AGENT_RELEASE_PATH: /releases
-      AGENT_RELEASE_PUBLIC_KEY_PATH: /release-trust/agent-public.key
-    command: python -m app.products.process.worker
+      <<: *selfhosted_scheduler_environment
+      NEXUS_LOG_COMPONENT: process-worker
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=process-worker
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -265,7 +289,8 @@ services:
     environment:
       <<: *selfhosted_scheduler_environment
       NEXUS_LOG_COMPONENT: process-scheduler
-    command: python -m app.products.process.scheduler
+      NEXUS_CELERY_HEARTBEAT_SCOPE: ""
+    command: celery -A app.celery_app:celery_app worker --loglevel=INFO --pool=solo --concurrency=1 --queues=process-scheduler
     depends_on:
       nexus_orchestrator_selfhosted_production_api:
         condition: service_healthy
@@ -293,6 +318,7 @@ volumes:
   nexus_orchestrator_selfhosted_production_redis:
   nexus_orchestrator_selfhosted_production_package_storage:
   nexus_orchestrator_selfhosted_production_execution_artifacts:
+  nexus_orchestrator_selfhosted_production_celerybeat:
 
 
 networks:
